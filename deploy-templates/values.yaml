@@ -1,0 +1,66 @@
+container:
+  envVars: {}
+  livenessProbe: |
+    tcpSocket:
+      port: http
+  port: 8080
+  readinessProbe: |
+    tcpSocket:
+      port: http
+    timeoutSeconds: 1
+    periodSeconds: 10
+    successThreshold: 1
+    failureThreshold: 30
+  resources:
+    limits: {}
+    requests: {}
+  securityContext: {}
+
+dnsPolicy: ClusterFirst
+
+environmentJs:
+  dataFactoryUrl: 'http://registry-rest-api:8080'
+  formSchemaProviderUrl: 'http://form-schema-provider:8080'
+
+global:
+  deploymentStrategy: Recreate
+  imagePullSecrets: []
+  language: en
+  supportedLanguages:
+    - en
+
+hpa:
+  enabled: false
+  maxReplicas: 3
+  minReplicas: 1
+
+image:
+  pullPolicy: IfNotPresent
+  pullSecrets:
+    - regcred
+  repository: form-submission-validation
+  tag: latest
+
+istio:
+  sidecar:
+    enabled: true
+    requestsLimitsEnabled: true
+    resources:
+      limits: {}
+      requests: {}
+
+nodeSelector: {}
+
+podSecurityContext: {}
+
+replicas: 1
+
+schedulerName: default-scheduler
+
+service:
+  port: 8080
+
+serviceAccount:
+  create: true
+
+terminationGracePeriodSeconds: 30

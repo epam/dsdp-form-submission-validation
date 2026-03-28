@@ -1,0 +1,116 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "form-submission-validation.name" . }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    {{- range .Values.global.supportedLanguages }}
+    configmap.reloader.stakater.com/reload: officer-portal-i18n-bundle-{{ . }}
+    {{- end }}
+  labels:
+    {{- include "form-submission-validation.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "form-submission-validation.labels" . | nindent 6 }}
+  strategy:
+    type: {{ .Values.global.deploymentStrategy | default "RollingUpdate" }}
+  template:
+    metadata:
+      {{- if or .Values.podAnnotations .Values.istio.sidecar.enabled }}
+      annotations:
+        {{- if .Values.istio.sidecar.enabled }}
+        sidecar.istio.io/inject: "true"
+        {{- if .Values.istio.sidecar.requestsLimitsEnabled }}
+        {{- include "form-submission-validation.istioResources" . | nindent 8 }}
+        {{- else }}
+        inject.istio.io/templates: 'sidecar,emptyRequestsLimits'
+        {{- end }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "form-submission-validation.labels" . | nindent 8 }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range .Values.global.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      {{- else if .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- range .Values.image.pullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      {{- if .Values.serviceAccount.create }}
+      serviceAccountName: {{ include "form-submission-validation.serviceAccountName" . }}
+      {{- end }}
+      containers:
+        - name: {{ include "form-submission-validation.name" . }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.container.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - containerPort: {{ .Values.container.port }}
+              name: http
+          {{- with .Values.container.livenessProbe }}
+          livenessProbe:
+            {{- tpl . $ | nindent 12 }}
+          {{- end }}
+          {{- with .Values.container.readinessProbe }}
+          readinessProbe:
+            {{- tpl . $ | nindent 12 }}
+          {{- end }}
+          {{- with .Values.container.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: form-submission-validation-environment-js
+              mountPath: /app/environment.js
+              subPath: environment.js
+            {{- range .Values.global.supportedLanguages }}
+            - name: i18n-bundle-{{ . }}
+              mountPath: /app/dist/i18n/{{ . }}.json
+              subPath: {{ . }}.json
+            {{- end }}
+          env:
+            {{- range $name, $value := .Values.container.envVars }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            - name: LANGUAGE
+              value: {{ .Values.global.language }}
+            - name: SUPPORTED_LANGUAGES
+              value: {{ join "," .Values.global.supportedLanguages }}
+            - name: FORM_PROVIDER_BASE_URL
+              value: {{ .Values.environmentJs.formSchemaProviderUrl }}
+            - name: DATA_FACTORY_BASE_URL
+              value: {{ .Values.environmentJs.dataFactoryUrl }}
+      dnsPolicy: {{ .Values.dnsPolicy }}
+      schedulerName: {{ .Values.schedulerName }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: {{ include "form-submission-validation.name" . }}-environment-js
+          configMap:
+            name: {{ include "form-submission-validation.name" . }}-environment-js
+        {{- range .Values.global.supportedLanguages }}
+        - name: i18n-bundle-{{ . }}
+          configMap:
+            name: officer-portal-i18n-bundle-{{ . }}
+            optional: true
+        {{- end }}
