@@ -1,5 +1,6 @@
 import { Column, TableComponent, FormComponent, FormSubmission } from '#app/types/forms';
 import * as _ from 'lodash';
+import type { DeepReadonly } from '#app/types/utils';
 
 export const isFileComponent = (type: string): boolean =>
   type === 'file' || type === 'fileLatest' || type === 'fileLegacy' || type === 'dataImport';
@@ -82,57 +83,80 @@ export const findComponents = <T = FormComponent>(
   return result.length ? result : undefined;
 };
 
-export const convertSubmissionData = (
-  components: Array<FormComponent>,
-  data: Record<string, unknown>,
-  converter: (value: unknown, component: FormComponent) => unknown,
-): Record<string, unknown> => {
-  return _.mapValues(data, (value, key) => {
-    const componentDefinitionFirstLevel = components.find((component) => component.key === key);
-    // fieldset does not have its own data - data from nested components is used instead
-    const fieldsetComponents = components.filter((component) => isFieldsetComponent(component.type));
-    const componentDefinitionInFieldset = fieldsetComponents
-      .flatMap((fieldsetComponent) => _.get(fieldsetComponent, 'components', []))
-      .find((component: FormComponent) => component.key === key);
-    const componentDefinitionInColumns = components
-      .filter((c) => isColumnsComponent(c.type))
-      .flatMap((c) => _.get(c, 'columns', []))
-      .flatMap((column) => _.get(column, 'components', []))
-      .find((component: FormComponent) => component.key === key);
-    const componentDefinitionInTable = components
-      .filter((c) => isTableComponent(c.type))
-      .flatMap((c) => _.get(c, 'rows', []) as Array<FormComponent[]>)
-      .flatMap((item) => item)
-      .flatMap((column) => _.get(column, 'components', []))
-      .find((component: FormComponent) => component.key === key);
+type Converter = (value: unknown, component: FormComponent) => unknown;
 
-    const componentDefinition = componentDefinitionFirstLevel
-      || componentDefinitionInFieldset
-      || componentDefinitionInTable
-      || componentDefinitionInColumns;
-    const nestedComponents = _.get(componentDefinition, 'components', []) as Array<FormComponent>;
-
-    if (componentDefinition) {
-      const convertedValue = converter(value, componentDefinition);
-      if (nestedComponents?.length && _.isArray(convertedValue)) {
-        return convertedValue.map((nestedValue) => convertSubmissionData(nestedComponents, nestedValue, converter));
-      }
-
-      return convertedValue;
+const addMissingKeys = (lookup: Map<string, FormComponent>, components: ReadonlyArray<FormComponent>): void => {
+  components.forEach((component) => {
+    if (!lookup.has(component.key)) {
+      lookup.set(component.key, component);
     }
-
-    return value;
   });
 };
 
+// Resolution order: first level, then fieldsets (they have no data of their own), then tables, then columns.
+const buildComponentLookup = (components: ReadonlyArray<FormComponent>): ReadonlyMap<string, FormComponent> => {
+  const lookup = new Map<string, FormComponent>();
+  addMissingKeys(lookup, components);
+  addMissingKeys(
+    lookup,
+    components
+      .filter((component) => isFieldsetComponent(component.type))
+      .flatMap((fieldset) => _.get(fieldset, 'components', [])),
+  );
+  addMissingKeys(
+    lookup,
+    components
+      .filter((component) => isTableComponent(component.type))
+      .flatMap((table) => _.get(table, 'rows', []) as Array<FormComponent[]>)
+      .flatMap((row) => row)
+      .flatMap((cell) => _.get(cell, 'components', [])),
+  );
+  addMissingKeys(
+    lookup,
+    components
+      .filter((component) => isColumnsComponent(component.type))
+      .flatMap((columns) => _.get(columns, 'columns', []))
+      .flatMap((column) => _.get(column, 'components', [])),
+  );
+  return lookup;
+};
+
+const convertWithLookup = (
+  lookup: ReadonlyMap<string, FormComponent>,
+  data: Readonly<Record<string, unknown>>,
+  converter: Converter,
+): Record<string, unknown> => {
+  return _.mapValues(data, (value, key) => {
+    const componentDefinition = lookup.get(key);
+    if (!componentDefinition) {
+      return value;
+    }
+
+    const convertedValue = converter(value, componentDefinition);
+    const nestedComponents = _.get(componentDefinition, 'components', []) as Array<FormComponent>;
+    if (nestedComponents.length && _.isArray(convertedValue)) {
+      const nestedLookup = buildComponentLookup(nestedComponents);
+      return convertedValue.map((nestedValue) => convertWithLookup(nestedLookup, nestedValue, converter));
+    }
+
+    return convertedValue;
+  });
+};
+
+export const convertSubmissionData = (
+  components: ReadonlyArray<FormComponent>,
+  data: Readonly<Record<string, unknown>>,
+  converter: Converter,
+): Record<string, unknown> => convertWithLookup(buildComponentLookup(components), data, converter);
+
+/** Returns a new submission; the input is never mutated, so callers need not clone it. */
 export const convertSubmission = (
-  components: Array<FormComponent>,
-  // eslint-disable-next-line @typescript-eslint/default-param-last
-  formSubmission: FormSubmission = { data: {} },
-  converter: (value: unknown, component: FormComponent) => unknown,
+  components: ReadonlyArray<FormComponent>,
+  formSubmission: DeepReadonly<FormSubmission>,
+  converter: Converter,
 ): FormSubmission => {
   return {
     ...formSubmission,
-    data: convertSubmissionData(components, formSubmission.data, converter),
+    data: convertSubmissionData(components, formSubmission.data ?? {}, converter),
   };
 };

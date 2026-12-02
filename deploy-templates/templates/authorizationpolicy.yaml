@@ -1,0 +1,21 @@
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ include "form-submission-validation.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "form-submission-validation.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "form-submission-validation.selectorLabels" . | nindent 6 }}
+  rules:
+    - from:
+        - source:
+            notRequestPrincipals:
+              - '*'
+      to:
+        - operation:
+            notPaths:
+              - /swagger-ui/*
+  action: DENY

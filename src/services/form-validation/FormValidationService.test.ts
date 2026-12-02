@@ -1,4 +1,4 @@
-import { FormValidationError, FormValidationService } from '#app/services/form-validation/exports';
+import { FormValidationError, FormValidationService, UnknownFieldsError } from '#app/services/form-validation/exports';
 import { BaseFormProviderService } from '#app/services/form-provider/classes/BaseFormProviderService';
 import { MockedFormProviderService } from '#app/services/form-provider/classes/MockedFormProviderService';
 import type { FormSchema, FormSubmission } from '#app/types/forms';
@@ -17,6 +17,14 @@ async function _formatValidatePromiseResult(p: Promise<unknown>): Promise<unknow
         return {
           name: 'ValidationError',
           details: err.details,
+        };
+      }
+      if (err instanceof UnknownFieldsError) {
+        return {
+          error: {
+            message: err.message,
+            fields: err.fields,
+          },
         };
       }
       throw err;
@@ -131,11 +139,10 @@ describe('FormValidationService', () => {
         );
 
         expect(received).toEqual({
-          data: {
-            lastName: 111,
-            first_name: '444',
-            birthday: '',
-          },
+          error: expect.objectContaining({
+            message: expect.stringContaining('Unknown fields in form submission'),
+            fields: expect.arrayContaining(['last_name', 'firstName']),
+          }),
         });
       });
     });
@@ -308,21 +315,9 @@ describe('FormValidationService', () => {
         );
 
         expect(received).toEqual({
-          data: {
-            editgridLatest1: [
-              {
-                textfieldLatest: 'test1',
-                textfieldLatest1: 'test2',
-              },
-            ],
-            editgridLatest: [],
-            editgrid: [
-              {
-                'textfield3-1': 'test3-1',
-                'textfield3-2': 'test3-2',
-              },
-            ],
-          },
+          error: expect.objectContaining({
+            message: 'Unknown fields in form submission: abc',
+          }),
         });
       });
 
@@ -421,6 +416,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'required',
                 hasLabel: true,
+                index: 0,
+                input: undefined,
                 setting: true,
                 key: 'textfieldLatest',
                 label: 'Text Field',
@@ -434,6 +431,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'required',
                 hasLabel: false,
+                index: 0,
+                input: undefined,
                 setting: true,
                 key: 'num2',
                 label: 'Number',
@@ -468,6 +467,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'minLength',
                 hasLabel: true,
+                index: 0,
+                input: undefined,
                 setting: 10,
                 key: 'textfieldLatest',
                 label: 'Text Field',
@@ -605,6 +606,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'multiple',
                 hasLabel: true,
+                index: 0,
+                input: undefined,
                 setting: false,
                 key: 'str0',
                 label: 'Text Field',
@@ -641,6 +644,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'multiple',
                 hasLabel: true,
+                index: 0,
+                input: undefined,
                 setting: false,
                 key: 'str0',
                 label: 'Text Field',
@@ -677,6 +682,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'multiple',
                 hasLabel: true,
+                index: 0,
+                input: undefined,
                 setting: false,
                 key: 'num0',
                 label: 'Number',
@@ -712,6 +719,8 @@ describe('FormValidationService', () => {
               context: {
                 validator: 'maxLength',
                 hasLabel: true,
+                index: 0,
+                input: undefined,
                 setting: 20,
                 key: 'textfieldLatest',
                 label: 'Text Field',
@@ -907,6 +916,8 @@ describe('FormValidationService', () => {
             {
               context: {
                 hasLabel: false,
+                index: 0,
+                input: undefined,
                 key: 'firstFile',
                 label: 'Перший файл',
                 setting: true,
@@ -952,6 +963,8 @@ describe('FormValidationService', () => {
             {
               context: {
                 hasLabel: false,
+                index: 0,
+                input: undefined,
                 key: 'firstFile',
                 label: 'Перший файл',
                 setting: true,

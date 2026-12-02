@@ -5,12 +5,12 @@ import * as _ from 'lodash';
 import * as bytes from 'bytes';
 import {
   FileMaxSizeError,
-  FormFieldValidationInput,
   FormValidationError,
   MissingFormComponentError,
   UnsupportedFileTypeError,
-  FileData,
-} from '#app/services/form-validation/types';
+  UnknownFieldsError,
+} from '#app/services/form-validation/types/errors';
+import { FormFieldValidationInput, FileData } from '#app/services/form-validation/types/common';
 import { validateFilePattern } from '#app/services/form-validation/utils/mime';
 import type { DeepReadonly } from '#app/types/utils';
 import { convertSubmission, findComponents } from '#app/modules/form-submissions/utils';
@@ -31,23 +31,28 @@ export class FormValidationService {
   }
 
   public async validate(
-    formSchemaInput: DeepReadonly<FormSchema>,
+    formSchema: Readonly<FormSchema>,
     submissionInput: DeepReadonly<FormSubmission>,
     acceptedLanguage: string | null,
   ): Promise<FormSubmission['data']> {
     // TODO: include subforms logic
-    // Copying values in order to avoid external data mutations
-    const formSchema = _.cloneDeep<FormSchema>(formSchemaInput);
-    let submission = _.cloneDeep<FormSubmission>(submissionInput);
     // TODO: evalContext
     // TODO: this.model and this.token
+
+    const allowedFields = new Set(this.extractAllowedFields(formSchema));
+    const submittedFields = Object.keys(submissionInput.data || {});
+    const unknownFields = submittedFields.filter((key) => !allowedFields.has(key));
+
+    if (unknownFields.length > 0) {
+      throw new UnknownFieldsError(unknownFields);
+    }
 
     const normalizedFormSchema = {
       ...formSchema,
       components: this.normalizeComponents(formSchema.components),
     };
 
-    submission = this.normalizeSubmission(normalizedFormSchema.components, submission);
+    const submission = this.normalizeSubmission(normalizedFormSchema.components, submissionInput);
 
     const language = acceptedLanguage || this.lang;
     const i18nBundle = this.i18n.getResourceBundle(language, 'formRenderer');
@@ -95,37 +100,25 @@ export class FormValidationService {
     }));
   }
 
-  protected normalizeSubmission(components: Array<FormComponent>, formSubmission: FormSubmission): FormSubmission {
-    let submission = _.cloneDeep(formSubmission);
-    if (!submission.data) {
-      submission.data = {};
-    }
-
-    submission = convertSubmission(components, submission, (value, component) => {
+  protected normalizeSubmission(
+    components: Array<FormComponent>,
+    formSubmission: DeepReadonly<FormSubmission>,
+  ): FormSubmission {
+    return convertSubmission(components, formSubmission, (value, component) => {
       if (component.type === 'day' && value) {
         return this.normalizeSubmissionDay(component, value as string);
       }
 
-      return value;
-    });
-
-    submission = convertSubmission(components, submission, (value, component) => {
       if (component.type === 'file' && value) {
         return this.normalizeSubmissionFile(value as FileData);
       }
 
-      return value;
-    });
-
-    submission = convertSubmission(components, submission, (value, component) => {
       if (component.type === 'textfield' && value) {
         return this.normalizeSubmissionTextField(component, value as string);
       }
 
       return value;
     });
-
-    return submission;
   }
 
   private normalizeSubmissionTextField(component: FormComponent, data: string): string {
@@ -172,10 +165,7 @@ export class FormValidationService {
     documentKey: string,
     fileMeta: FormFieldValidationInput,
   ): boolean {
-    // Copying values in order to avoid external data mutations
-    const formSchema = _.cloneDeep<FormSchema>(formSchemaInput); // TODO: clone later
-
-    const fileComponent = this._findComponentInComponents(formSchema.components, documentKey);
+    const fileComponent = this._findComponentInComponents(formSchemaInput.components, documentKey);
     if (!fileComponent) {
       throw new MissingFormComponentError(documentKey);
     }
@@ -188,13 +178,39 @@ export class FormValidationService {
   }
 
   public checkFieldsExistence(formSchemaInput: Readonly<FormSchema>, fields: string[]): Map<string, boolean> {
-    const result: Map<string, boolean> = new Map();
-    fields.forEach((field) => {
-      if (!result.has(field)) {
-        result.set(field, !!this._findComponentInComponents(formSchemaInput.components, field));
-      }
+    // Collecting every key the search can reach keeps findComponents' traversal rules in one O(C) pass.
+    const reachableKeys = new Set<string>();
+    findComponents(formSchemaInput.components, (component: FormComponent) => {
+      reachableKeys.add(component.key);
+      return false;
     });
-    return result;
+    return new Map(fields.map((field) => [field, reachableKeys.has(field)]));
+  }
+
+  public extractAllowedFields(formSchemaInput: Readonly<FormSchema>): string[] {
+    const fieldKeys: string[] = [];
+
+    const collectKeys = (components: FormComponent[]) => {
+      components.forEach((c) => {
+        fieldKeys.push(c.key);
+        if (c.components) {
+          collectKeys(c.components);
+        }
+        if (c.columns) {
+          c.columns.forEach((col) => collectKeys(col.components));
+        }
+        if (_.isArray(c.rows)) {
+          c.rows.forEach((row) => {
+            if (_.isArray(row)) {
+              row.forEach((col) => collectKeys(col.components));
+            }
+          });
+        }
+      });
+    };
+
+    collectKeys(formSchemaInput.components);
+    return fieldKeys;
   }
 
   protected _findComponentInComponents(components: FormComponent[], key: string): FormComponent | null {

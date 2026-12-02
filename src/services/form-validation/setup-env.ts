@@ -10,7 +10,8 @@ function _setupGlobalObject(global: FormioGlobal): FormioGlobal {
   global.Text = noopClass;
   global.HTMLElement = noopClass;
   global.HTMLCanvasElement = noopClass;
-  global.navigator = { userAgent: '' };
+  // Node.js 21+ defines navigator as a read-only getter; use defineProperty to override it
+  Object.defineProperty(global, 'navigator', { value: { userAgent: '' }, writable: true, configurable: true });
   global.window = {
     addEventListener: noop,
     Event: {},

@@ -22,8 +22,8 @@ version: 1.8.0
 # follow Semantic Versioning. They should reflect the version the application is using.
 appVersion: 1.8.0
 
-home: https://gerrit.mdtu-ddm-edp-cicd/mdtu-ddm/low-code-platform/platform/backend/applications/form-submission-validation
+home: https://github.com/epam/dsdp-form-submission-validation
 sources:
-  - https://gerrit.mdtu-ddm-edp-cicd/mdtu-ddm/low-code-platform/platform/backend/applications/form-submission-validation
+  - https://github.com/epam/dsdp-form-submission-validation
 maintainers:
   - name: DEV Team

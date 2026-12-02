@@ -157,6 +157,7 @@ export interface FormComponent<T = unknown> {
   showWordCount?: boolean;
   size?: string;
   spellcheck?: boolean;
+  storageProvider?: string;
   storage?: string;
   suffix?: string;
   tabindex?: string;

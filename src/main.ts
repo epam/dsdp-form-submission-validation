@@ -14,7 +14,7 @@ import type { EnvConfig } from '#app/types/env';
 
   const apiGlobalPrefix = config.get('API_GLOBAL_PREFIX');
   if (apiGlobalPrefix) {
-    app.setGlobalPrefix(apiGlobalPrefix);
+    app.setGlobalPrefix(apiGlobalPrefix, { exclude: ['metrics'] });
   }
 
   if (config.get('SWAGGER_DISABLE') !== 'true') {

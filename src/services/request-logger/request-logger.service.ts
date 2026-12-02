@@ -5,30 +5,28 @@ import { createLogger, format, Logger, transports } from 'winston';
 import type { TraceHeaderKey } from '#app/services/request-logger/types';
 import * as crypto from 'crypto';
 
+// One transport for the process; request-scoped children only add trace metadata.
+const sharedLogger = createLogger({
+  transports: [new transports.Console()],
+  format: format.combine(
+    format.timestamp({ alias: '@timestamp' }),
+    format((info) => {
+      delete info['timestamp'];
+      return info;
+    })(),
+    format.json(),
+  ),
+});
+
 @Injectable({ scope: Scope.REQUEST })
 export class RequestLoggerService {
   protected readonly _logger: Logger;
   protected readonly _headers: Record<TraceHeaderKey, string> = {};
 
-  constructor(@Inject(REQUEST) private readonly request: Request) {
+  constructor(@Inject(REQUEST) request: Request) {
     this._setupHeaders(request);
 
-    this._logger = createLogger({
-      transports: [new transports.Console()],
-      format: format.combine(
-        format((info) => ({ ...this._headers, ...info }))(),
-        format.label(),
-        format.timestamp({
-          alias: '@timestamp',
-        }),
-        format((info) => {
-          delete info['label'];
-          delete info['timestamp'];
-          return info;
-        })(),
-        format.json(),
-      ),
-    });
+    this._logger = sharedLogger.child(this._headers);
   }
 
   protected _setupHeaders(req: Request): void {

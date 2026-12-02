@@ -5,6 +5,7 @@
     "target": "es2022",
     "module": "NodeNext",
     "moduleResolution": "nodenext",
+    "isolatedModules": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "declaration": true,
@@ -16,9 +17,9 @@
     "strict": true,
     "strictPropertyInitialization": false,
     "outDir": "./dist",
-    "baseUrl": "./src",
+    "rootDir": "./src",
     "paths": {
-      "#app/*": ["*"]
+      "#app/*": ["./src/*"]
     }
   },
   "exclude": ["node_modules", "dist"]

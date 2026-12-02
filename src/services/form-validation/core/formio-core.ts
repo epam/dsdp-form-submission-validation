@@ -85,8 +85,7 @@ export async function formioValidateCore(input: FormioCoreInput): Promise<Formio
     );
     return { ok: false, details };
   } finally {
-    // fix for memory leak
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    delete (Formio as any).forms[form.id];
+    // Release component/event resources as well as the global form registry entry.
+    form.destroy(true);
   }
 }

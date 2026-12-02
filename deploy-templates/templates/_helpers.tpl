@@ -28,6 +28,27 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- end }}
 
+{{- define "keycloak.urlPrefix" }}
+{{- printf "%s%s%s" .Values.keycloak.url "/realms/" .Release.Namespace }}
+{{- end }}
+
+{{- define "issuer.mygov-biz" }}
+{{- printf "%s-%s" (include "keycloak.urlPrefix" .) (index .Values.keycloak.realms "mygov-biz") }}
+{{- end }}
+
+{{- define "jwksUri.mygov-biz" }}
+{{- printf "%s-%s%s" (include "keycloak.urlPrefix" .) (index .Values.keycloak.realms "mygov-biz") .Values.keycloak.certificatesEndpoint }}
+{{- end }}
+
+
+{{- define "issuer.officer-portal" }}
+{{- printf "%s-%s" (include "keycloak.urlPrefix" .) (index .Values.keycloak.realms "officer-portal") }}
+{{- end }}
+
+{{- define "jwksUri.officer-portal" }}
+{{- printf "%s-%s%s" (include "keycloak.urlPrefix" .) (index .Values.keycloak.realms "officer-portal") .Values.keycloak.certificatesEndpoint }}
+{{- end }}
+
 {{- define "form-submission-validation.istioResources" }}
 {{- if .Values.istio.sidecar.resources.limits.cpu }}
 sidecar.istio.io/proxyCPULimit: {{ .Values.istio.sidecar.resources.limits.cpu | quote }}

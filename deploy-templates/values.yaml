@@ -1,5 +1,8 @@
 container:
-  envVars: {}
+  envVars:
+    WORKER_MIN_POOL_SIZE: "1"
+    WORKER_MAX_POOL_SIZE: "1"
+    WORKER_MAX_QUEUE_SIZE: "100"
   livenessProbe: |
     tcpSocket:
       port: http
@@ -22,10 +25,14 @@ environmentJs:
   dataFactoryUrl: 'http://registry-rest-api:8080'
   formSchemaProviderUrl: 'http://form-schema-provider:8080'
 
+extraTrafficExcludeOutboundPorts: ""
+
 global:
   deploymentStrategy: Recreate
   imagePullSecrets: []
   language: en
+  drdp:
+    enabled: false
   supportedLanguages:
     - en
 
@@ -40,6 +47,7 @@ image:
     - regcred
   repository: form-submission-validation
   tag: latest
+  digest: ""
 
 istio:
   sidecar:
@@ -51,16 +59,41 @@ istio:
 
 nodeSelector: {}
 
+podAnnotations: {}
+
 podSecurityContext: {}
 
 replicas: 1
 
 schedulerName: default-scheduler
 
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: digital-document-service
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: user-process-management
+  extraIngressFrom: []
+
 service:
   port: 8080
 
 serviceAccount:
   create: true
+
+keycloak:
+  certificatesEndpoint: /protocol/openid-connect/certs
+  url: ""
+  realms:
+    mygov-biz: mygov-biz-portal
+    officer-portal: officer-portal
+
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapePath: /metrics
 
 terminationGracePeriodSeconds: 30

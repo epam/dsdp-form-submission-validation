@@ -63,3 +63,13 @@ export class MissingFormComponentError extends Error {
     return this._message ?? `The field (${this.fieldKey}) is not found on the ui form`;
   }
 }
+
+export class UnknownFieldsError extends Error {
+  constructor(public readonly fields: string[], protected readonly _message?: string) {
+    super(_message);
+  }
+
+  public get message(): string {
+    return this._message ?? `Unknown fields in form submission: ${this.fields.join(', ')}`;
+  }
+}

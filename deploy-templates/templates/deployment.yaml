@@ -4,9 +4,7 @@ metadata:
   name: {{ include "form-submission-validation.name" . }}
   namespace: {{ .Release.Namespace }}
   annotations:
-    {{- range .Values.global.supportedLanguages }}
-    configmap.reloader.stakater.com/reload: officer-portal-i18n-bundle-{{ . }}
-    {{- end }}
+    reloader.stakater.com/auto: "true"
   labels:
     {{- include "form-submission-validation.labels" . | nindent 4 }}
 spec:
@@ -22,8 +20,14 @@ spec:
     metadata:
       {{- if or .Values.podAnnotations .Values.istio.sidecar.enabled }}
       annotations:
+        {{- range $key, $value := .Values.podAnnotations }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
         {{- if .Values.istio.sidecar.enabled }}
         sidecar.istio.io/inject: "true"
+        {{- if .Values.extraTrafficExcludeOutboundPorts }}
+        traffic.sidecar.istio.io/excludeOutboundPorts: '{{ .Values.extraTrafficExcludeOutboundPorts }}'
+        {{- end }}
         {{- if .Values.istio.sidecar.requestsLimitsEnabled }}
         {{- include "form-submission-validation.istioResources" . | nindent 8 }}
         {{- else }}
@@ -50,7 +54,7 @@ spec:
       {{- end }}
       containers:
         - name: {{ include "form-submission-validation.name" . }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- with .Values.container.securityContext }}
           securityContext:
@@ -111,6 +115,6 @@ spec:
         {{- range .Values.global.supportedLanguages }}
         - name: i18n-bundle-{{ . }}
           configMap:
-            name: officer-portal-i18n-bundle-{{ . }}
+            name: mygov-biz-portal-i18n-bundle-{{ . }}
             optional: true
         {{- end }}

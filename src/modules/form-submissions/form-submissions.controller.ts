@@ -10,6 +10,8 @@ import {
   Param,
   Post,
   UnauthorizedException,
+  UnprocessableEntityException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FormFieldsCheckDTO, FormFieldValidationDTO, FormSchemaDTO } from '#app/modules/form-submissions/types/dto';
@@ -24,6 +26,7 @@ import {
   MissingFormComponentError,
   UnsupportedFileTypeError,
   UnsupportedSizeDefinition,
+  UnknownFieldsError,
 } from '#app/services/form-validation/types';
 import { FormNotFoundError, InvalidTokenError } from '#app/services/form-provider/types';
 import type { FileMetadata, FormSchema } from '#app/types/forms';
@@ -31,6 +34,8 @@ import { FormSubmission } from '#app/types/forms';
 import { RequestLoggerService } from '#app/services/request-logger/exports';
 import { FORMS_STORAGE } from '#app/services/form-provider/mocked-forms-storage';
 import { findComponents, isFileComponent } from '#app/modules/form-submissions/utils';
+import { collectDocumentReferences } from './document-references';
+import type { DocumentReference } from './document-references';
 import { DataFactoryService } from '#app/services/data-factory/DataFactoryService';
 import { InvalidCsvFileError } from '#app/services/data-factory/types/errors';
 import { pick } from 'accept-language-parser';
@@ -217,6 +222,7 @@ export class FormSubmissionsController {
       },
     },
   })
+  @ApiResponse({ status: 503, description: 'Validation capacity exhausted; retry later' })
   @Post(':formKey/validate')
   @HttpCode(200)
   public async validate(
@@ -224,8 +230,12 @@ export class FormSubmissionsController {
     @Headers(ACCEPT_LANGUAGE_NAME) acceptLanguage: string,
     @Param('formKey') formKey: string,
     @Body() body: FormSchemaDTO,
-  ): Promise<{ data: FormSubmission['data'] }> {
+  ): Promise<{
+    data: FormSubmission['data'];
+    documentReferences: DocumentReference[];
+  }> {
     this._logging.logger.info(`Loading schema [${formKey}]`);
+    this._logging.logger.info(`Received data keys: ${Object.keys(body.data || {}).join(', ')}`);
     const schema = await this._getSchema(accessToken, formKey);
 
     const supportedLanguages = this._configService.get('SUPPORTED_LANGUAGES') as string;
@@ -234,9 +244,24 @@ export class FormSubmissionsController {
     try {
       this._logging.logger.info(`Validating against schema [${formKey}]`);
       const data = await this._validation.validate(schema, body, language);
-      this._logging.logger.info(`Submission data for schema [${formKey}] seems to be valid ...`, {
-        responseCode: 200,
-      });
+      let documentReferences;
+      try {
+        documentReferences = collectDocumentReferences(schema.components, body.data ?? {});
+      } catch (error) {
+        const message = (error as Error).message;
+        throw new UnprocessableEntityException({
+          code: VALIDATION_ERROR_CODE,
+          message,
+          details: { errors: [{ message }] },
+        });
+      }
+
+      this._logging.logger.info(
+        `Submission data for schema [${formKey}] is valid. ${Object.keys(data).length} fields`,
+        {
+          responseCode: 200,
+        }
+      );
 
       const fileComponents = findComponents(
         schema.components,
@@ -262,11 +287,40 @@ export class FormSubmissionsController {
         await Promise.all(results);
       }
 
-      // TODO: normalize response format
       return {
         data,
+        documentReferences,
       };
     } catch (err) {
+      if (err instanceof ServiceUnavailableException) {
+        throw err;
+      }
+      if (err instanceof UnprocessableEntityException) {
+        throw err;
+      }
+      if (err instanceof UnknownFieldsError) {
+        this._logging.logger.error(
+          `Unknown fields detected in [${formKey}]: ${err.fields.join(', ')}.`,
+          {
+            responseCode: 422,
+            fields: err.fields,
+          },
+        );
+        throw new HttpException(
+          {
+            traceId: this._logging.traceId,
+            code: VALIDATION_ERROR_CODE,
+            details: {
+              errors: err.fields.map((field) => ({
+                field,
+                message: 'Unknown field in form submission',
+              })),
+            },
+          },
+          422,
+        );
+      }
+
       if (err instanceof InvalidCsvFileError) {
         this._logging.logger.error(`csv file is invalid`, {
           responseCode: 422,
